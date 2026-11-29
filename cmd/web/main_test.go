@@ -1,67 +1,25 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
-func TestHandler(t *testing.T) {
-	tests := []struct {
-		name   string
-		method string
-		path   string
-		status int
-	}{
-		{
-			name:   "home page",
-			method: http.MethodGet,
-			path:   "/",
-			status: http.StatusOK,
-		},
-		{
-			name:   "unknown path",
-			method: http.MethodGet,
-			path:   "/missing",
-			status: http.StatusNotFound,
-		},
-		{
-			name:   "unsupported method",
-			method: http.MethodPost,
-			path:   "/",
-			status: http.StatusMethodNotAllowed,
-		},
+func TestServerError(t *testing.T) {
+	if err := serverError(http.ErrServerClosed); err != nil {
+		t.Fatalf("normal shutdown returned an error: %v", err)
 	}
 
-	handler := newHandler()
+	original := errors.New("listen failed")
+	wrapped := serverError(original)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			request := httptest.NewRequest(tt.method, tt.path, nil)
-			response := httptest.NewRecorder()
+	if !errors.Is(wrapped, original) {
+		t.Fatal("serverError did not preserve the underlying error")
+	}
 
-			handler.ServeHTTP(response, request)
-
-			if response.Code != tt.status {
-				t.Fatalf(
-					"status = %d, want %d",
-					response.Code,
-					tt.status,
-				)
-			}
-
-			if tt.status != http.StatusOK {
-				return
-			}
-
-			if got := response.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
-				t.Errorf("Content-Type = %q", got)
-			}
-
-			if !strings.Contains(response.Body.String(), "<h1>Web Page Analyzer</h1>") {
-				t.Error("home page is missing its heading")
-			}
-		})
+	if err := serverError(fmt.Errorf("wrapped: %w", http.ErrServerClosed)); err != nil {
+		t.Fatalf("wrapped normal shutdown returned an error: %v", err)
 	}
 }

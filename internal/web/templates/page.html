@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Web Page Analyzer</title>
+    <link rel="stylesheet" href="../static/style.css">
+</head>
+<body>
+<main class="container">
+    <header>
+        <h1>Web Page Analyzer</h1>
+        <p>Enter one web-page URL to analyze.</p>
+    </header>
+
+    <section class="panel" aria-labelledby="form-heading">
+        <h2 id="form-heading">Page URL</h2>
+
+        <form action="/analyze" method="post">
+            <label for="url">URL to analyze</label>
+
+            <p id="url-help" class="help">
+                Enter one complete HTTP or HTTPS URL.
+            </p>
+
+            <div class="form-controls">
+                <input
+                        id="url"
+                        name="url"
+                        type="url"
+                        value="{{.URL}}"
+                        placeholder="https://example.com"
+                        required
+                        maxlength="2048"
+                        aria-describedby="url-help{{if .Error}} form-error{{end}}"
+                        {{if .Error}}aria-invalid="true"{{end}}
+                >
+                <button type="submit">Analyze</button>
+            </div>
+
+            {{if .Error}}
+            <p id="form-error" class="message error" role="alert">
+                {{.Error}}
+            </p>
+            {{end}}
+        </form>
+    </section>
+
+    {{if .Accepted}}
+    <section class="panel" aria-labelledby="accepted-heading">
+        <h2 id="accepted-heading">URL accepted</h2>
+        <p class="submitted-url">{{.URL}}</p>
+        <p>
+            The URL passed validation.
+            Page fetching and analysis are not implemented yet.
+        </p>
+    </section>
+    {{end}}
+</main>
+</body>
+</html>
