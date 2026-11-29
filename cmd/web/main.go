@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	"webAnalyzer/internal/fetch"
 	"webAnalyzer/internal/web"
 )
 
@@ -37,7 +38,10 @@ func main() {
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
-	handler, err := web.NewHandler(logger)
+	fetcher := fetch.New()
+	defer fetcher.CloseIdleConnections()
+
+	handler, err := web.NewHandler(logger, fetcher)
 	if err != nil {
 		return fmt.Errorf("initialize web handler: %w", err)
 	}

@@ -2,26 +2,56 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"html/template"
 	"log/slog"
 	"mime"
 	"net/http"
+	"time"
+
+	"webAnalyzer/internal/fetch"
 )
 
 //go:embed templates/page.html static/style.css
 var assets embed.FS
 
-const maxFormBytes int64 = 8 * 1024
+const (
+	maxFormBytes      int64 = 8 * 1024
+	analysisTimeout         = 45 * time.Second
+	maxActiveAnalyses       = 4
+)
 
-type pageData struct {
-	URL      string
-	Error    string
-	Accepted bool
+// Production supplies *fetch.Client.
+// Tests supply controlled results without network requests.
+type PageFetcher interface {
+	Fetch(context.Context, string) (*fetch.Page, error)
 }
 
-func NewHandler(logger *slog.Logger) (http.Handler, error) {
+type pageData struct {
+	URL            string
+	Error          string
+	Page           *fetch.Page
+	UpstreamStatus int
+	UpstreamText   string
+	FetchFailed    bool
+}
+
+func NewHandler(
+	logger *slog.Logger,
+	fetcher PageFetcher,
+) (http.Handler, error) {
+	return newHandler(logger, fetcher, analysisTimeout)
+}
+
+func newHandler(
+	logger *slog.Logger,
+	fetcher PageFetcher,
+	timeout time.Duration,
+) (http.Handler, error) {
+	// Shared across all requests handled by this router.
+	active := make(chan struct{}, maxActiveAnalyses)
 
 	page, err := template.ParseFS(assets, "templates/page.html")
 	if err != nil {
@@ -33,13 +63,24 @@ func NewHandler(logger *slog.Logger) (http.Handler, error) {
 		return nil, err
 	}
 
-	render := func(w http.ResponseWriter, status int, data pageData) {
-		// Render before writing headers so template failure can return HTTP 500.
+	render := func(
+		w http.ResponseWriter,
+		status int,
+		data pageData,
+	) {
 		var body bytes.Buffer
 
-		if err := page.ExecuteTemplate(&body, "page.html", data); err != nil {
+		if err := page.ExecuteTemplate(
+			&body,
+			"page.html",
+			data,
+		); err != nil {
 			logger.Error("rendering page failed", "error", err)
-			http.Error(w, "Unable to display the page.", http.StatusInternalServerError)
+			http.Error(
+				w,
+				"Unable to display the page.",
+				http.StatusInternalServerError,
+			)
 			return
 		}
 
@@ -55,69 +96,160 @@ func NewHandler(logger *slog.Logger) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		render(w, http.StatusOK, pageData{})
-	})
+	mux.HandleFunc(
+		"GET /{$}",
+		func(w http.ResponseWriter, r *http.Request) {
+			render(w, http.StatusOK, pageData{})
+		},
+	)
 
-	mux.HandleFunc("GET /static/style.css", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+	mux.HandleFunc(
+		"GET /static/style.css",
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(
+				"Content-Type",
+				"text/css; charset=utf-8",
+			)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
 
-		if _, err := w.Write(css); err != nil {
-			logger.Debug("writing stylesheet failed", "error", err)
-		}
-	})
+			if _, err := w.Write(css); err != nil {
+				logger.Debug(
+					"writing stylesheet failed",
+					"error",
+					err,
+				)
+			}
+		},
+	)
 
-	mux.HandleFunc("POST /analyze", func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	mux.HandleFunc(
+		"POST /analyze",
+		func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 
-		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || mediaType != "application/x-www-form-urlencoded" {
-			render(w, http.StatusUnsupportedMediaType, pageData{
-				Error: "Submit the URL using the page form.",
-			})
-			return
-		}
-
-		if err := r.ParseForm(); err != nil {
-			var sizeError *http.MaxBytesError
-
-			if errors.As(err, &sizeError) {
-				render(w, http.StatusRequestEntityTooLarge, pageData{
-					Error: "The submitted form is too large.",
+			mediaType, _, err := mime.ParseMediaType(
+				r.Header.Get("Content-Type"),
+			)
+			if err != nil ||
+				mediaType != "application/x-www-form-urlencoded" {
+				render(w, http.StatusUnsupportedMediaType, pageData{
+					Error: "Submit the URL using the page form.",
 				})
 				return
 			}
 
-			render(w, http.StatusBadRequest, pageData{
-				Error: "Unable to read the submitted form.",
-			})
-			return
-		}
+			if err := r.ParseForm(); err != nil {
+				var sizeError *http.MaxBytesError
 
-		// PostForm reads body fields only; query parameters are not form input.
-		values := r.PostForm["url"]
+				if errors.As(err, &sizeError) {
+					render(
+						w,
+						http.StatusRequestEntityTooLarge,
+						pageData{
+							Error: "The submitted form is too large.",
+						},
+					)
+					return
+				}
 
-		data := pageData{}
-		if len(values) > 0 {
-			data.URL = values[0]
-		}
+				render(w, http.StatusBadRequest, pageData{
+					Error: "Unable to read the submitted form.",
+				})
+				return
+			}
 
-		if len(values) != 1 {
-			data.Error = "Submit exactly one URL."
-			render(w, http.StatusBadRequest, data)
-			return
-		}
+			values := r.PostForm["url"]
 
-		if _, err := validateURL(data.URL); err != nil {
-			data.Error = err.Error()
-			render(w, http.StatusBadRequest, data)
-			return
-		}
+			data := pageData{}
+			if len(values) > 0 {
+				data.URL = values[0]
+			}
 
-		data.Accepted = true
-		render(w, http.StatusOK, data)
-	})
+			if len(values) != 1 {
+				data.Error = "Submit exactly one URL."
+				render(w, http.StatusBadRequest, data)
+				return
+			}
+
+			if _, err := validateURL(data.URL); err != nil {
+				data.Error = err.Error()
+				render(w, http.StatusBadRequest, data)
+				return
+			}
+
+			// Acquire immediately or reject. Do not queue unlimited work.
+			select {
+			case active <- struct{}{}:
+				defer func() {
+					<-active
+				}()
+
+			default:
+				w.Header().Set("Retry-After", "5")
+				data.Error = "The analyzer is busy. Please try again shortly."
+				render(w, http.StatusServiceUnavailable, data)
+				return
+			}
+
+			ctx, cancel := context.WithTimeout(
+				r.Context(),
+				timeout,
+			)
+			defer cancel()
+
+			started := time.Now()
+
+			result, err := fetcher.Fetch(ctx, data.URL)
+			if err != nil {
+				// The browser has disconnected or canceled its request.
+				if r.Context().Err() != nil {
+					return
+				}
+
+				var problem *fetch.Error
+
+				if !errors.As(err, &problem) {
+					problem = &fetch.Error{
+						Kind:  fetch.Network,
+						Cause: err,
+					}
+				}
+
+				data.Error = problem.Error()
+				data.FetchFailed = true
+				data.UpstreamStatus = problem.StatusCode
+				data.UpstreamText = http.StatusText(problem.StatusCode)
+
+				// Do not log raw errors or submitted URLs.
+				logger.Warn(
+					"page fetch failed",
+					"kind", problem.Kind,
+					"upstream_status", problem.StatusCode,
+					"cause_type", problem.DiagnosticType(),
+					"duration", time.Since(started),
+				)
+
+				status := http.StatusBadGateway
+
+				switch problem.Kind {
+				case fetch.InvalidURL:
+					status = http.StatusBadRequest
+
+				case fetch.Blocked:
+					status = http.StatusForbidden
+
+				case fetch.Timeout, fetch.Canceled:
+					status = http.StatusGatewayTimeout
+				}
+
+				render(w, status, data)
+				return
+			}
+
+			data.Page = result
+			render(w, http.StatusOK, data)
+		},
+	)
 
 	return mux, nil
 }
