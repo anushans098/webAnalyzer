@@ -1,0 +1,14 @@
+# Build output
+/bin/
+/dist/
+*.test
+
+# Coverage and profiling output
+/coverage/
+coverage.out
+coverage.html
+*.prof
+
+# Local scratch files
+/tmp/
+*.tmp
