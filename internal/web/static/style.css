@@ -123,3 +123,7 @@ input[aria-invalid="true"] {
         flex-direction: column;
     }
 }
+
+.result-title {
+    overflow-wrap: anywhere;
+}

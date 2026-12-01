@@ -81,10 +81,11 @@
             {{.Analysis.HTMLVersion.Display}}
         </p>
 
-        <p>
-            The version is based on the declared doctype,
-            not validation of the markup.
+        <p id="page-title" class="result-title">
+            <strong>Page title:</strong>
+            {{.Analysis.TitleDisplay}}
         </p>
+
         {{end}}
     </section>
     {{end}}

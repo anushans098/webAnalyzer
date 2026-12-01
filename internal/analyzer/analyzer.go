@@ -36,8 +36,13 @@ func (f DoctypeFinding) Display() string {
 	}
 }
 
+//type Result struct {
+//	HTMLVersion DoctypeFinding
+//}
+
 type Result struct {
 	HTMLVersion DoctypeFinding
+	Title       string
 }
 
 var legacyVersions = map[string]string{
@@ -69,9 +74,19 @@ func Analyze(ctx context.Context, body []byte) (Result, error) {
 		return Result{}, err
 	}
 
-	return Result{
+	//return Result{
+	//	HTMLVersion: inspectDoctype(doc),
+	//}, nil
+
+	result := Result{
 		HTMLVersion: inspectDoctype(doc),
-	}, nil
+	}
+
+	if err := inspectDocument(ctx, doc, &result); err != nil {
+		return Result{}, err
+	}
+
+	return result, nil
 }
 
 func inspectDoctype(doc *html.Node) DoctypeFinding {
