@@ -10,7 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"time"
-
+	"webAnalyzer/internal/analyzer"
 	"webAnalyzer/internal/fetch"
 )
 
@@ -33,9 +33,11 @@ type pageData struct {
 	URL            string
 	Error          string
 	Page           *fetch.Page
+	Analysis       *analyzer.Result
 	UpstreamStatus int
 	UpstreamText   string
 	FetchFailed    bool
+	AnalysisFailed bool
 }
 
 func NewHandler(
@@ -246,7 +248,37 @@ func newHandler(
 				return
 			}
 
+			analysis, err := analyzer.Analyze(ctx, result.Body)
+			if err != nil {
+				if r.Context().Err() != nil {
+					return
+				}
+
+				data.Error = "Unable to parse the fetched HTML."
+				data.AnalysisFailed = true
+				data.UpstreamStatus = result.StatusCode
+				data.UpstreamText = http.StatusText(result.StatusCode)
+
+				status := http.StatusBadGateway
+
+				if errors.Is(err, context.DeadlineExceeded) {
+					data.Error = "The analysis timed out."
+					status = http.StatusGatewayTimeout
+				}
+
+				logger.Warn(
+					"HTML analysis failed",
+					"upstream_status", result.StatusCode,
+					"duration", time.Since(started),
+				)
+
+				render(w, status, data)
+				return
+			}
+
 			data.Page = result
+			data.Analysis = &analysis
+
 			render(w, http.StatusOK, data)
 		},
 	)

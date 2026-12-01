@@ -1,0 +1,137 @@
+package analyzer
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+
+	"golang.org/x/net/html"
+)
+
+type DoctypeStatus string
+
+const (
+	Recognized   DoctypeStatus = "recognized"
+	Missing      DoctypeStatus = "missing"
+	Unrecognized DoctypeStatus = "unrecognized"
+)
+
+type DoctypeFinding struct {
+	Status   DoctypeStatus
+	Version  string
+	Name     string
+	PublicID string
+	SystemID string
+}
+
+func (f DoctypeFinding) Display() string {
+	switch f.Status {
+	case Recognized:
+		return f.Version
+	case Missing:
+		return "Unknown / no doctype"
+	default:
+		return "Unrecognized doctype"
+	}
+}
+
+type Result struct {
+	HTMLVersion DoctypeFinding
+}
+
+var legacyVersions = map[string]string{
+	"-//W3C//DTD HTML 4.01//EN":              "HTML 4.01 Strict",
+	"-//W3C//DTD HTML 4.01 Transitional//EN": "HTML 4.01 Transitional",
+	"-//W3C//DTD HTML 4.01 Frameset//EN":     "HTML 4.01 Frameset",
+	"-//W3C//DTD XHTML 1.0 Strict//EN":       "XHTML 1.0 Strict",
+	"-//W3C//DTD XHTML 1.0 Transitional//EN": "XHTML 1.0 Transitional",
+	"-//W3C//DTD XHTML 1.0 Frameset//EN":     "XHTML 1.0 Frameset",
+	"-//W3C//DTD XHTML 1.1//EN":              "XHTML 1.1",
+}
+
+func Analyze(ctx context.Context, body []byte) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+
+	reader := contextReader{
+		ctx:    ctx,
+		reader: bytes.NewReader(body),
+	}
+
+	doc, err := html.Parse(reader)
+	if err != nil {
+		return Result{}, fmt.Errorf("parse HTML: %w", err)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+
+	return Result{
+		HTMLVersion: inspectDoctype(doc),
+	}, nil
+}
+
+func inspectDoctype(doc *html.Node) DoctypeFinding {
+	for node := doc.FirstChild; node != nil; node = node.NextSibling {
+		if node.Type != html.DoctypeNode {
+			continue
+		}
+
+		finding := DoctypeFinding{
+			Status: Unrecognized,
+			Name:   node.Data,
+		}
+
+		for _, attr := range node.Attr {
+			switch attr.Key {
+			case "public":
+				finding.PublicID = attr.Val
+			case "system":
+				finding.SystemID = attr.Val
+			}
+		}
+
+		if node.Data != "html" {
+			return finding
+		}
+
+		plainHTML5 := len(node.Attr) == 0
+
+		legacyCompatibleHTML5 := len(node.Attr) == 1 &&
+			node.Attr[0].Key == "system" &&
+			finding.SystemID == "about:legacy-compat"
+
+		if plainHTML5 || legacyCompatibleHTML5 {
+			finding.Status = Recognized
+			finding.Version = "HTML5"
+			return finding
+		}
+
+		if version, ok := legacyVersions[finding.PublicID]; ok {
+			finding.Status = Recognized
+			finding.Version = version
+		}
+
+		return finding
+	}
+
+	return DoctypeFinding{
+		Status: Missing,
+	}
+}
+
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	return r.reader.Read(p)
+}
