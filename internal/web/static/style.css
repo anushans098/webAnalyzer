@@ -127,3 +127,29 @@ input[aria-invalid="true"] {
 .result-title {
     overflow-wrap: anywhere;
 }
+
+.heading-counts {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin-top: 1.5rem;
+}
+
+.heading-counts caption {
+    text-align: left;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+
+.heading-counts th,
+.heading-counts td {
+    padding: 0.6rem;
+    border-bottom: 1px solid #d7dfeb;
+    text-align: left;
+}
+
+.heading-counts td,
+.heading-counts thead th:last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}

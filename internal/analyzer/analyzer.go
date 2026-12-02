@@ -43,6 +43,7 @@ func (f DoctypeFinding) Display() string {
 type Result struct {
 	HTMLVersion DoctypeFinding
 	Title       string
+	Headings    [6]int
 }
 
 var legacyVersions = map[string]string{

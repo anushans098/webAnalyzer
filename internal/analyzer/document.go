@@ -50,6 +50,15 @@ func inspectDocument(
 			)
 		}
 
+		if node.Type == html.ElementNode &&
+			node.Namespace == "" &&
+			len(node.Data) == 2 &&
+			node.Data[0] == 'h' &&
+			node.Data[1] >= '1' &&
+			node.Data[1] <= '6' {
+			result.Headings[node.Data[1]-'1']++
+		}
+
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
 			if err := visit(child); err != nil {
 				return err
