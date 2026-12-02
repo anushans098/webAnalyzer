@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -8,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"webAnalyzer/internal/fetch"
 )
 
 func testHandler(t *testing.T) http.Handler {
@@ -15,7 +18,20 @@ func testHandler(t *testing.T) http.Handler {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	handler, err := NewHandler(logger)
+	handler, err := NewHandler(
+		logger,
+		fetchFunc(func(
+			_ context.Context,
+			raw string,
+		) (*fetch.Page, error) {
+			return &fetch.Page{
+				FinalURL:    raw,
+				StatusCode:  200,
+				ContentType: "text/html",
+				Body:        []byte("<html/>"),
+			}, nil
+		}),
+	)
 	if err != nil {
 		t.Fatalf("initialize handler: %v", err)
 	}
@@ -238,6 +254,92 @@ func TestRoutes(t *testing.T) {
 					response.Code,
 					tt.status,
 				)
+			}
+		})
+	}
+}
+
+func TestHeadingResults(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  [6]int
+	}{
+		{
+			name: "mixed",
+			input: "<h1>Main</h1>" +
+				"<h2>A</h2><h2>B</h2><h6>Last</h6>",
+			want: [6]int{1, 2, 0, 0, 0, 1},
+		},
+		{
+			name:  "zeros",
+			input: "<p>No headings</p>",
+			want:  [6]int{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+
+			handler, err := NewHandler(
+				quietLogger(),
+				fetchFunc(func(
+					context.Context,
+					string,
+				) (*fetch.Page, error) {
+					calls++
+
+					return &fetch.Page{
+						FinalURL:    "https://public.example/",
+						StatusCode:  200,
+						ContentType: "text/html",
+						Body:        []byte(tt.input),
+					}, nil
+				}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			response := httptest.NewRecorder()
+
+			handler.ServeHTTP(
+				response,
+				submission(context.Background()),
+			)
+
+			body := strings.Join(
+				strings.Fields(response.Body.String()),
+				" ",
+			)
+
+			if response.Code != 200 ||
+				!strings.Contains(
+					body,
+					"<caption>Heading counts</caption>",
+				) {
+				t.Fatalf(
+					"status=%d body=%s",
+					response.Code,
+					body,
+				)
+			}
+
+			for index, count := range tt.want {
+				row := fmt.Sprintf(
+					`<th scope="row">H%d</th> <td>%d</td>`,
+					index+1,
+					count,
+				)
+
+				if !strings.Contains(body, row) {
+					t.Errorf("missing row %s", row)
+				}
+			}
+
+			if calls != 1 {
+				t.Fatalf("fetch calls=%d, want 1", calls)
 			}
 		})
 	}
