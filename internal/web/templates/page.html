@@ -124,6 +124,91 @@
             </tbody>
         </table>
 
+        <h3>Links</h3>
+
+        <dl class="link-counts">
+            <dt>Internal links</dt>
+            <dd id="internal-link-count">{{.Analysis.Links.Internal}}</dd>
+
+            <dt>External links</dt>
+            <dd id="external-link-count">{{.Analysis.Links.External}}</dd>
+
+            <dt>Excluded links</dt>
+            <dd id="excluded-link-count">{{.Analysis.Links.Excluded}}</dd>
+
+            <dt>Unique HTTP(S) destinations</dt>
+            <dd id="unique-link-count">{{len .Analysis.Links.Destinations}}</dd>
+        </dl>
+
+        {{if .Checks}}
+        <h3>Link accessibility</h3>
+
+        <dl class="link-counts">
+            <dt>Accessible destinations</dt>
+            <dd id="accessible-link-count">{{.Checks.Accessible}}</dd>
+
+            <dt>Inaccessible destinations</dt>
+            <dd id="inaccessible-link-count">{{.Checks.Inaccessible}}</dd>
+
+            <dt>Affected link occurrences</dt>
+            <dd id="affected-link-count">{{.Checks.InaccessibleOccurrences}}</dd>
+
+            <dt>Blocked destinations</dt>
+            <dd id="blocked-link-count">{{.Checks.Blocked}}</dd>
+
+            <dt>Unchecked destinations</dt>
+            <dd id="unchecked-link-count">{{.Checks.Unchecked}}</dd>
+        </dl>
+
+        {{if .Checks.Partial}}
+        <p id="partial-link-results" role="status">
+            Link checking is incomplete.
+            Unchecked links are not confirmed inaccessible.
+        </p>
+        {{end}}
+
+        {{if .Checks.LimitReached}}
+        <p>
+            Only the first 200 unique destinations are eligible for checking.
+        </p>
+        {{end}}
+
+        {{if .Checks.DeadlineReached}}
+        <p>The overall analysis deadline was reached.</p>
+        {{end}}
+
+        <details>
+            <summary>Destination results (up to 200)</summary>
+
+            <ul class="check-results">
+                {{range .Checks.Results}}
+                <li>
+                    <p class="submitted-url">{{.URL}}</p>
+                    <p>State: <strong>{{.State}}</strong></p>
+
+                    {{if eq .State "unchecked"}}
+                    <p>Check not completed.</p>
+                    {{else}}
+                    {{if .StatusCode}}
+                    <p>
+                        Last upstream HTTP status:
+                        {{.StatusCode}} {{.StatusText}}
+                    </p>
+                    {{else}}
+                    <p>No HTTP response received.</p>
+                    {{end}}
+                    {{end}}
+
+                    {{if .Reason}}
+                    <p>{{.Reason}}</p>
+                    {{end}}
+                </li>
+                {{end}}
+            </ul>
+        </details>
+        {{end}}
+
+
         {{end}}
     </section>
     {{end}}

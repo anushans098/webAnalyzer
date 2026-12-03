@@ -111,6 +111,7 @@ func TestAnalyzeHTMLVersion(t *testing.T) {
 			got, err := Analyze(
 				context.Background(),
 				[]byte(tt.input),
+				"https://example.com/docs/page",
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -180,6 +181,7 @@ func TestSupportedLegacyDoctypes(t *testing.T) {
 			got, err := Analyze(
 				context.Background(),
 				[]byte(input),
+				"https://example.com/docs/page",
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -210,6 +212,7 @@ func TestLegacyPublicIDWithAlternateSystemID(t *testing.T) {
 	got, err := Analyze(
 		context.Background(),
 		[]byte(input),
+		"https://example.com/docs/page",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +227,7 @@ func TestAnalyzeCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := Analyze(ctx, []byte("<!doctype html>"))
+	_, err := Analyze(ctx, []byte("<!doctype html>"), "https://example.com/docs/page")
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
@@ -253,6 +256,7 @@ func TestAnalyzeRejectsExcessiveDepth(t *testing.T) {
 	_, err := Analyze(
 		context.Background(),
 		[]byte(input),
+		"https://example.com/docs/page",
 	)
 
 	if err == nil {

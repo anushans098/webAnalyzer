@@ -303,3 +303,48 @@ func TestIntegrationDeadlineAndSizeLimit(t *testing.T) {
 	)
 	assertKind(t, err, TooLarge, 200)
 }
+
+func TestIntegrationCheckClosesBodyWithoutReading(t *testing.T) {
+	disconnected := make(chan struct{})
+
+	server := httptest.NewServer(
+		http.HandlerFunc(func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(200)
+			w.(http.Flusher).Flush()
+
+			<-r.Context().Done()
+			close(disconnected)
+		}),
+	)
+	defer server.Close()
+
+	client := fixtureClient(
+		t,
+		server.Listener.Addr().String(),
+	)
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		time.Second,
+	)
+	defer cancel()
+
+	status, err := client.Check(
+		ctx,
+		"http://public.example/image.png",
+	)
+
+	if err != nil || status != 200 {
+		t.Fatalf("status=%d err=%v", status, err)
+	}
+
+	select {
+	case <-disconnected:
+	case <-time.After(2 * time.Second):
+		t.Fatal("check did not close the connection")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 
 	"golang.org/x/net/html"
 )
@@ -44,6 +45,7 @@ type Result struct {
 	HTMLVersion DoctypeFinding
 	Title       string
 	Headings    [6]int
+	Links       LinkSummary
 }
 
 var legacyVersions = map[string]string{
@@ -56,9 +58,22 @@ var legacyVersions = map[string]string{
 	"-//W3C//DTD XHTML 1.1//EN":              "XHTML 1.1",
 }
 
-func Analyze(ctx context.Context, body []byte) (Result, error) {
+func Analyze(
+	ctx context.Context,
+	body []byte,
+	finalURL string,
+) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
+	}
+
+	pageURL, err := url.Parse(finalURL)
+	if err != nil ||
+		!validHTTPURL(pageURL) ||
+		pageURL.User != nil {
+		return Result{}, fmt.Errorf(
+			"analysis requires an absolute HTTP(S) page URL without credentials",
+		)
 	}
 
 	reader := contextReader{
@@ -75,15 +90,16 @@ func Analyze(ctx context.Context, body []byte) (Result, error) {
 		return Result{}, err
 	}
 
-	//return Result{
-	//	HTMLVersion: inspectDoctype(doc),
-	//}, nil
-
 	result := Result{
 		HTMLVersion: inspectDoctype(doc),
 	}
 
-	if err := inspectDocument(ctx, doc, &result); err != nil {
+	if err := inspectDocument(
+		ctx,
+		doc,
+		&result,
+		pageURL,
+	); err != nil {
 		return Result{}, err
 	}
 

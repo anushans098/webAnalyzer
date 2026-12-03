@@ -91,6 +91,7 @@ func TestAnalyzeTitle(t *testing.T) {
 			got, err := Analyze(
 				context.Background(),
 				[]byte(tt.input),
+				"https://example.com/docs/page",
 			)
 			if err != nil {
 				t.Fatal(err)

@@ -27,6 +27,13 @@ func (f fetchFunc) Fetch(
 	return f(ctx, raw)
 }
 
+func (f fetchFunc) Check(
+	context.Context,
+	string,
+) (int, error) {
+	return 200, nil
+}
+
 func submission(ctx context.Context) *http.Request {
 	req := httptest.NewRequest(
 		http.MethodPost,

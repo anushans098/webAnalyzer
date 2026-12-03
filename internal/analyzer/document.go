@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -19,8 +20,14 @@ func inspectDocument(
 	ctx context.Context,
 	doc *html.Node,
 	result *Result,
+	pageURL *url.URL,
 ) error {
 	titleFound := false
+
+	links := linkCollector{
+		pageURL: pageURL,
+		baseURL: pageURL,
+	}
 
 	var visit func(*html.Node) error
 
@@ -29,11 +36,12 @@ func inspectDocument(
 			return err
 		}
 
+		links.collect(node)
+
 		if node.Type == html.ElementNode &&
 			node.Namespace == "" &&
 			node.Data == "title" &&
 			!titleFound {
-			// An empty first title still wins over later titles.
 			titleFound = true
 
 			var text strings.Builder
@@ -68,5 +76,16 @@ func inspectDocument(
 		return nil
 	}
 
-	return visit(doc)
+	if err := visit(doc); err != nil {
+		return err
+	}
+
+	summary, err := links.summarize(ctx)
+	if err != nil {
+		return err
+	}
+
+	result.Links = summary
+
+	return nil
 }

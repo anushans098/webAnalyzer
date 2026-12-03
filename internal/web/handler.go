@@ -27,6 +27,7 @@ const (
 // Tests supply controlled results without network requests.
 type PageFetcher interface {
 	Fetch(context.Context, string) (*fetch.Page, error)
+	Check(context.Context, string) (int, error)
 }
 
 type pageData struct {
@@ -34,6 +35,7 @@ type pageData struct {
 	Error          string
 	Page           *fetch.Page
 	Analysis       *analyzer.Result
+	Checks         *analyzer.AccessibilitySummary
 	UpstreamStatus int
 	UpstreamText   string
 	FetchFailed    bool
@@ -248,7 +250,11 @@ func newHandler(
 				return
 			}
 
-			analysis, err := analyzer.Analyze(ctx, result.Body)
+			analysis, err := analyzer.Analyze(
+				ctx,
+				result.Body,
+				result.FinalURL,
+			)
 			if err != nil {
 				if r.Context().Err() != nil {
 					return
@@ -276,8 +282,23 @@ func newHandler(
 				return
 			}
 
+			//data.Page = result
+			//data.Analysis = &analysis
+			//
+			//render(w, http.StatusOK, data)
+			checks := analyzer.CheckLinks(
+				ctx,
+				fetcher,
+				analysis.Links.Destinations,
+			)
+
+			if r.Context().Err() != nil {
+				return
+			}
+
 			data.Page = result
 			data.Analysis = &analysis
+			data.Checks = &checks
 
 			render(w, http.StatusOK, data)
 		},
