@@ -34,7 +34,7 @@
                         required
                         maxlength="2048"
                         aria-describedby="url-help{{if .Error}} form-error{{end}}"
-                        {{if .Error}}aria-invalid="true"{{end}}
+                        {{if .InputInvalid}}aria-invalid="true"{{end}}
                 >
                 <button type="submit">Analyze</button>
             </div>

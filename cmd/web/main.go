@@ -105,39 +105,3 @@ func serverError(err error) error {
 
 	return fmt.Errorf("HTTP server: %w", err)
 }
-
-//
-//func newHandler() http.Handler {
-//	mux := http.NewServeMux()
-//
-//	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-//		// "/" also matches unmatched paths in ServeMux.
-//		if r.URL.Path != "/" {
-//			http.NotFound(w, r)
-//			return
-//		}
-//
-//		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-//		w.Header().Set("X-Content-Type-Options", "nosniff")
-//
-//		_, _ = io.WriteString(w, rootPage)
-//	})
-//
-//	return mux
-//}
-//
-//const rootPage = `<!doctype html>
-//<html lang="en">
-//<head>
-//	<meta charset="utf-8">
-//	<meta name="viewport" content="width=device-width, initial-scale=1">
-//	<title>Web Page Analyzer</title>
-//</head>
-//<body>
-//	<main>
-//		<h1>Web Page Analyzer</h1>
-//		<p>The application is running.</p>
-//	</main>
-//</body>
-//</html>
-//`

@@ -33,6 +33,7 @@ type PageFetcher interface {
 type pageData struct {
 	URL            string
 	Error          string
+	InputInvalid   bool
 	Page           *fetch.Page
 	Analysis       *analyzer.Result
 	Checks         *analyzer.AccessibilitySummary
@@ -171,12 +172,14 @@ func newHandler(
 
 			if len(values) != 1 {
 				data.Error = "Submit exactly one URL."
+				data.InputInvalid = true
 				render(w, http.StatusBadRequest, data)
 				return
 			}
 
 			if _, err := validateURL(data.URL); err != nil {
 				data.Error = err.Error()
+				data.InputInvalid = true
 				render(w, http.StatusBadRequest, data)
 				return
 			}
