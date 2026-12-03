@@ -19,6 +19,14 @@ const (
 	shutdownTimeout = 10 * time.Second
 )
 
+func serverAddress() string {
+	if address := os.Getenv("HTTP_ADDR"); address != "" {
+		return address
+	}
+
+	return listenAddress
+}
+
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
@@ -47,7 +55,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	server := &http.Server{
-		Addr:              listenAddress,
+		Addr:              serverAddress(),
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
