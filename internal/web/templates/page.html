@@ -86,6 +86,22 @@
             {{.Analysis.TitleDisplay}}
         </p>
 
+        <p id="login-form">
+            <strong>Login form:</strong>
+
+            {{if .Analysis.HasLoginForm}}
+            Likely login form detected
+            {{else}}
+            No login form detected
+            {{end}}
+        </p>
+
+        <p class="help">
+            Detection looks for a password input inside a form.
+            Registration and password-reset forms may also match;
+            JavaScript-generated forms may be missed.
+        </p>
+
         <table class="heading-counts">
             <caption>Heading counts</caption>
 

@@ -38,6 +38,10 @@ func inspectDocument(
 
 		links.collect(node)
 
+		if !result.HasLoginForm && passwordInputInForm(node) {
+			result.HasLoginForm = true
+		}
+
 		if node.Type == html.ElementNode &&
 			node.Namespace == "" &&
 			node.Data == "title" &&

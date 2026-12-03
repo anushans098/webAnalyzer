@@ -42,10 +42,11 @@ func (f DoctypeFinding) Display() string {
 //}
 
 type Result struct {
-	HTMLVersion DoctypeFinding
-	Title       string
-	Headings    [6]int
-	Links       LinkSummary
+	HTMLVersion  DoctypeFinding
+	Title        string
+	Headings     [6]int
+	Links        LinkSummary
+	HasLoginForm bool
 }
 
 var legacyVersions = map[string]string{
