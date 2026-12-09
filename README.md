@@ -243,7 +243,7 @@ Browser cancellation propagates to work. Busy submissions receive 503 with `Retr
 
 ## Errors and logging
 
-Error pages display **Analyzer response** separately from **Last upstream HTTP status**. When no response arrived, the page explicitly says no upstream status was received.
+Errors appear in one alert with a friendly explanation and a suggested next step. The analyzer HTTP status is included in that alert; a separate website status is included only when an HTTP response was actually received. There is no additional technical no-response message.
 
 | Failure | Analyzer response | Upstream status |
 |---|---|---|
@@ -262,7 +262,7 @@ A timeout during link checks can instead produce partial findings with HTTP 200.
 
 Some sites, including Elakiri in an observed request, can return Cloudflare browser challenges. The client does not execute JavaScript or complete interactive challenges. Increasing the timeout cannot fix an immediate HTTP rejection, and public sites may vary by IP, geography, cookies and time.
 
-Structured `slog` logs record failure categories, received status codes, cause types and elapsed time. Full submitted URLs and raw outbound errors are not logged; diagnostic details are kept out of user-facing messages. Submitted/final URLs are intentionally visible in the response, so do not submit secrets you do not want displayed.
+Structured `slog` logs record failure categories, received status codes, cause types and elapsed time. Full submitted URLs and raw outbound errors are not logged; diagnostic details are kept out of user-facing messages. The submitted URL remains visible in the form, and discovered destination URLs appear in link results. Successful findings omit submitted/final URL metadata, upstream status and content type; errors retain status details.
 
 ## Tests and coverage
 

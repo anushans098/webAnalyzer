@@ -115,9 +115,8 @@ func TestFetchErrorViewsAndSafeLogs(t *testing.T) {
 
 			body := response.Body.String()
 
-			if tt.upstream == 0 &&
-				!strings.Contains(body, "No HTTP response received") {
-				t.Error("missing no-response explanation")
+			if tt.upstream == 0 && strings.Contains(body, `id="upstream-status"`) {
+				t.Error("invented an upstream status without a response")
 			}
 
 			if tt.upstream == 404 &&

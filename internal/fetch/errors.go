@@ -39,23 +39,23 @@ func (e *Error) Error() string {
 	case Blocked:
 		return "This destination is blocked. Only public network addresses are allowed."
 	case DNS:
-		return "The website's hostname could not be resolved."
+		return "We couldn't find this website. Check the address for typos and try again."
 	case TLS:
-		return "A secure connection could not be established or the website certificate is invalid."
+		return "We couldn't connect securely to this website. Its security certificate may be invalid. Please try another website."
 	case Timeout:
-		return "The page request timed out."
+		return "The website took too long to respond. Please try again later."
 	case Canceled:
 		return "The page request was canceled."
 	case Redirect:
 		return "The website exceeded the limit of five redirects."
 	case HTTPStatus:
-		return "The website returned an unsuccessful HTTP status."
+		return "The website couldn't provide this page. Check the address or try again later."
 	case ContentType:
 		return "The response is not supported HTML content."
 	case TooLarge:
 		return "The page exceeds the 2 MiB decompressed response limit."
 	default:
-		return "Unable to connect to the website or read its response."
+		return "We couldn't load this website. It may be temporarily unavailable. Please try again later."
 	}
 }
 

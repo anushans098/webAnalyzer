@@ -40,26 +40,17 @@
             </div>
 
             {{if .Error}}
-            <p id="form-error" class="message error" role="alert">
-                {{.Error}}
-            </p>
-
-            <p id="response-status">
-                <strong>Analyzer response:</strong>
-                {{.ResponseStatus}} {{.ResponseText}}.
-            </p>
-
-            {{if or .FetchFailed .AnalysisFailed}}
-            <p id="upstream-status">
-                {{if .UpstreamStatus}}
-                Last upstream HTTP status:
-                {{.UpstreamStatus}} {{.UpstreamText}}.
-                {{else}}
-                No HTTP response received.
-                The website did not return an HTTP status.
-                {{end}}
-            </p>
-            {{end}}
+            <div id="form-error" class="message error" role="alert">
+                <p>{{.Error}}</p>
+                <p id="response-status">
+                    Analyzer: {{.ResponseStatus}} {{.ResponseText}}.
+                    {{if .UpstreamStatus}}
+                    <span id="upstream-status">
+                        Website: {{.UpstreamStatus}} {{.UpstreamText}}.
+                    </span>
+                    {{end}}
+                </p>
+            </div>
             {{end}}
         </form>
     </section>
@@ -67,19 +58,6 @@
     {{if .Page}}
     <section class="panel" aria-labelledby="accepted-heading">
         <h2 id="accepted-heading">Page fetched</h2>
-
-        <p>
-            Submitted URL:
-            <span class="submitted-url">{{.URL}}</span>
-        </p>
-
-        <p>
-            Final URL:
-            <span class="submitted-url">{{.Page.FinalURL}}</span>
-        </p>
-
-        <p>Upstream HTTP status: {{.Page.StatusCode}}</p>
-        <p>Content type: {{.Page.ContentType}}</p>
 
         {{if .Analysis}}
         <p id="html-version">
@@ -155,6 +133,11 @@
             <dt>External links</dt>
             <dd id="external-link-count">{{.Analysis.Links.External}}</dd>
 
+            {{if .Checks}}
+            <dt>Broken links</dt>
+            <dd id="inaccessible-link-count">{{.Checks.Inaccessible}}</dd>
+            {{end}}
+
             <dt>Excluded links</dt>
             <dd id="excluded-link-count">{{.Analysis.Links.Excluded}}</dd>
 
@@ -168,9 +151,6 @@
         <dl class="link-counts">
             <dt>Accessible destinations</dt>
             <dd id="accessible-link-count">{{.Checks.Accessible}}</dd>
-
-            <dt>Inaccessible destinations</dt>
-            <dd id="inaccessible-link-count">{{.Checks.Inaccessible}}</dd>
 
             <dt>Affected link occurrences</dt>
             <dd id="affected-link-count">{{.Checks.InaccessibleOccurrences}}</dd>
