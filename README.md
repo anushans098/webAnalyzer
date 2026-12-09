@@ -1,46 +1,25 @@
 # Web Page Analyzer
 
-A Go web application that analyzes one public HTTP or HTTPS web page.
+A responsive, server-rendered Go application that analyzes **one public HTTP(S) URL** per submission.
 
-## Features
+It reports the declared HTML version, page title, H1–H6 counts, internal/external link counts, link accessibility, and a likely login form. Discovered link checks run concurrently; the input does not accept URL batches.
 
-The application displays:
+## Prerequisites and dependencies
 
-- The declared HTML version.
-- The page title.
-- Counts of H1–H6 headings.
-- Internal and external link counts.
-- Link accessibility results.
-- Whether the document contains a likely login form.
+- [Go](https://go.dev/dl/) 1.26 or later; the module declares Go 1.26.0.
+- [GNU Make](https://www.gnu.org/software/make/) for the provided commands.
+- Git for source control and submission.
+- A C compiler and a platform supported by Go's race detector for race-enabled checks.
+- [Docker Engine](https://docs.docker.com/engine/install/) when building/running the container.
+- Outbound DNS and HTTP/HTTPS access to analyze public websites.
 
-The application accepts one URL per submission. It fetches the submitted
-page once, parses it once, and checks discovered links concurrently.
+The application uses the Go standard library and `golang.org/x/net v0.63.0`: [html](https://pkg.go.dev/golang.org/x/net/html) for parsing and [publicsuffix](https://pkg.go.dev/golang.org/x/net/publicsuffix) for domain classification. Exact module checksums are in `go.sum`.
 
-## Requirements
+There is no separate frontend toolchain, JavaScript framework, database, authentication, or persistent analysis history. HTML templates and CSS are embedded in the executable.
 
-- Go 1.26 or later.
-- GNU Make for the provided development commands.
-- Git.
-- Docker Engine for container builds and execution.
-- A working C compiler for Go race-detector checks on supported platforms.
+## Build and run locally
 
-Public-page analysis requires outbound DNS and HTTP/HTTPS access.
-
-## Technologies
-
-- Go: https://go.dev/
-- HTML parser: https://pkg.go.dev/golang.org/x/net/html
-- Docker: https://docs.docker.com/
-- GNU Make: https://www.gnu.org/software/make/
-
-The UI uses server-rendered HTML and CSS, embedded in the Go binary.
-There is no JavaScript framework, database, or separate frontend build.
-
-Dependency versions are recorded in go.mod and go.sum.
-
-## Run locally
-
-From the repository root:
+Run commands from the repository root:
 
 ```sh
 go mod download
@@ -48,367 +27,311 @@ make verify
 make run
 ```
 
-Open:
+Open <http://127.0.0.1:8080>. Enter one complete URL and select **Analyze**. Results are returned on the same server-rendered page. Stop the server with Ctrl+C.
 
-http://127.0.0.1:8080
-
-The default listening address is 127.0.0.1:8080.
-
-To use another address:
-
-```sh
-HTTP_ADDR=127.0.0.1:9090 make run
-```
-
-Stop the application with Ctrl+C.
-
-## Build
+To build and execute directly:
 
 ```sh
 make build
 ./bin/page-analyzer
 ```
 
-Templates and CSS are embedded. The executable does not require a
-templates directory beside it.
+An alternative listening address can be supplied at startup:
 
-## Run with Docker
+```sh
+HTTP_ADDR=127.0.0.1:9090 make run
+```
+
+Templates and CSS do not need to be copied beside the binary.
+
+## Configuration
+
+Configuration is read at startup; restart the process after changing it.
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `HTTP_ADDR` | `127.0.0.1:8080` locally | HTTP listening address; the Docker image sets `0.0.0.0:8080` |
+| `PAGE_TIMEOUT` | `30s` | Complete main-page request, including redirects and body reading |
+| `ANALYSIS_TIMEOUT` | `60s` | Fetching, parsing and checking discovered links |
+
+Timeout values use Go duration syntax, for example `45s`, `90s`, or `2m`. Empty values use defaults. Malformed, nonpositive, overflowing values and an analysis timeout less than or equal to the page timeout stop startup with an error. The analysis duration must also leave room for the derived server write timeout.
+
+```sh
+PAGE_TIMEOUT=45s ANALYSIS_TIMEOUT=90s make run
+```
+
+The response-header timeout follows `PAGE_TIMEOUT`. Connection establishment and TLS handshakes retain five-second limits, and each discovered-link check retains its own five-second limit. A parent deadline or browser cancellation can end work earlier.
+
+The server write timeout is the analysis timeout plus ten seconds for request reading and ten seconds for writing the result (80 seconds with defaults). Header reading is limited to five seconds, request reading to ten seconds, and idle connections to sixty seconds. Graceful shutdown allows ten seconds before forcing connections closed; shutdown does not wait indefinitely for long analyses.
+
+## Docker
 
 ```sh
 make docker-build
 make docker-run
 ```
 
-Open:
-
-http://127.0.0.1:8080
-
-The process listens on 0.0.0.0:8080 inside the container. The Make target
-publishes it on the host loopback address.
-
-To use another host port:
+Open <http://127.0.0.1:8080>. The Make target publishes the container on the host loopback address.
 
 ```sh
-make docker-run HOST_PORT=8081
+make docker-run HOST_PORT=8081 PAGE_TIMEOUT=45s ANALYSIS_TIMEOUT=90s
 ```
 
-In another terminal:
+From another terminal:
 
 ```sh
 make docker-logs
 make docker-stop
 ```
 
-The image uses a multi-stage build and a scratch runtime. It includes the
-application and trusted CA certificates, and runs as a non-root user.
+The multi-stage Dockerfile uses `golang:1.26.11-bookworm` to run unit tests and build a static binary, then copies it and CA certificates into a `scratch` runtime. The process runs as UID/GID 65532. Race and integration tests are separate verification commands, not Docker build steps.
 
-The Docker build runs unit tests. Race and integration checks are run
-separately through Make.
+The Make target explicitly forwards timeout values into the container. For direct Docker usage:
 
-## HTTP interface
+```sh
+docker run --rm --name web-analyzer \
+  --stop-timeout 15 \
+  -p 127.0.0.1:8080:8080 \
+  -e PAGE_TIMEOUT=45s \
+  -e ANALYSIS_TIMEOUT=90s \
+  web-analyzer:local
+```
 
-| Method | Path | Purpose |
+This image has no shell. Container image tags are not immutable; pin a reviewed digest when stronger build reproducibility is required.
+
+## HTTP interface and validation
+
+| Method | Route | Behavior |
 |---|---|---|
-| GET, HEAD | / | Display the URL form |
-| POST | /analyze | Validate and analyze one submitted URL |
-| GET, HEAD | /static/style.css | Serve embedded CSS |
+| GET, HEAD | `/` | URL form |
+| POST | `/analyze` | Validate and analyze a single URL |
+| GET, HEAD | `/static/style.css` | Embedded stylesheet |
 
-POST /analyze accepts an application/x-www-form-urlencoded body containing
-exactly one url field value.
+The submission uses `application/x-www-form-urlencoded` and exactly one `url` field value. Responses are HTML; there is no JSON API or separate frontend service. Unsupported route methods receive 405, unknown paths receive 404.
 
-Responses are HTML. The application does not expose a JSON API.
+Server validation requires a nonempty absolute HTTP(S) URL, a valid hostname and port, and no embedded credentials. URL lists and repeated field values are rejected. Input is limited to 2048 bytes and the form body to 8 KiB. Invalid input is preserved and escaped through `html/template`. Browser field validation supplements server checks.
 
 ## Architecture
 
-- cmd/web: application wiring, server configuration, logging and shutdown.
-- internal/web: form handling, admission control, analysis orchestration
-  and template rendering.
-- internal/fetch: safe HTTP fetching, address policy, DNS validation,
-  redirect validation and link requests.
-- internal/analyzer: HTML findings, link extraction and concurrent
-  accessibility checks.
+```mermaid
+flowchart TD
+    Browser["Browser: one URL form"]
+    Startup["cmd/web: configuration and HTTP server"]
+    Routes["internal/web: routes and submission validation"]
+    Admission["Admission: at most four active analyses"]
+    Flow["Analysis orchestration: one overall deadline"]
+    Fetch["internal/fetch: reusable HTTP client"]
+    Policy["DNS, IP and redirect policy; direct approved-IP dialing"]
+    Internet["Public websites"]
+    Parser["internal/analyzer: parse once and extract findings"]
+    Workers["Link checks: up to eight workers, first 200 destinations"]
+    Render["Embedded templates: escaped results and explicit errors"]
 
-Request flow:
+    Startup -->|"Construct and configure"| Routes
+    Browser -->|"GET / or POST /analyze"| Routes
+    Routes -->|"Valid submission"| Admission
+    Routes -->|"Invalid submission"| Render
+    Admission -->|"Admitted"| Flow
+    Admission -->|"Busy: 503"| Render
+    Flow -->|"Fetch page"| Fetch
+    Fetch --> Policy
+    Policy -->|"Validated request"| Internet
+    Fetch -->|"HTML body and final URL"| Parser
+    Parser -->|"Document findings"| Flow
+    Parser -->|"Unique destinations"| Workers
+    Workers -->|"Check through the same client"| Fetch
+    Workers -->|"Accessibility findings"| Flow
+    Flow -->|"Findings or failure"| Render
+    Render -->|"HTML response"| Browser
+```
 
-1. Validate the submitted form and URL.
-2. Acquire an analysis slot.
-3. Fetch the public HTML document.
-4. Parse the document once.
-5. Extract document findings and link destinations.
-6. Check eligible unique destinations with bounded concurrency.
-7. Render the results through html/template.
+The diagram shows control and data flow within one Go process; boxes are not independently deployed services.
 
-## Input rules
+| Package | Responsibility |
+|---|---|
+| `cmd/web` | Environment configuration, client/handler wiring, server timeouts, structured logs and signal shutdown |
+| `internal/web` | Routing, bounded form parsing, admission, orchestration, error status mapping and rendering |
+| `internal/fetch` | Reusable transport, public-address policy, DNS/IP validation, redirects, TLS and bounded response reading |
+| `internal/analyzer` | HTML findings, reference resolution, domain classification and concurrent link checking |
 
-- Exactly one URL is accepted.
-- The URL must be an absolute HTTP or HTTPS URL.
-- Embedded usernames and passwords are rejected.
-- Hostname and port syntax must be valid.
-- Empty input, URL lists and repeated url values are rejected.
-- The submitted value is preserved when displaying validation errors.
-- Server validation is authoritative.
+`handler.go` constructs the router and renders responses. `analyze.go` separates submission reading, admission, analysis execution and failure handling into smaller functions. The injected `PageFetcher` interface enables controlled tests; production supplies the safe fetch client.
 
-## Analysis decisions
+### Key decisions
+
+| Decision | Reason and trade-off |
+|---|---|
+| One submitted URL | Meets the input requirement; concurrency applies to discovered links |
+| Server-rendered HTML and embedded CSS | Keeps deployment to one binary with no frontend build |
+| Fetch the main document once and parse it once | Reuses one parsed tree for the required findings |
+| Registrable-domain classification | Groups root domains and subdomains while respecting Public Suffix List hosting boundaries |
+| Occurrence counts separate from unique destinations | Preserves document counts without repeatedly checking the same normalized URL |
+| Bounded worker pool and four analysis slots | Limits active outbound work and rejects excess analyses immediately |
+| Shared safe client for fetching and checking | Keeps address and redirect restrictions consistent |
+| Validate DNS and dial approved addresses directly | Ties the connection to the validated address rather than resolving it again |
+| Configurable deadlines | Allows slower sites while bounding resource use |
+| Separate analyzer/upstream HTTP statuses | Explains our response without inventing a website response |
+| No JavaScript execution or persistence | Keeps the requested scope small; browser-only content and challenges cannot be processed |
+
+## Findings and assumptions
 
 ### HTML version
 
-The application inspects the parsed doctype declaration.
-
-It distinguishes:
-
-- HTML5.
-- Recognized legacy declarations.
-- Missing doctype.
-- Unrecognized doctype.
+The parsed doctype determines the reported version. HTML5 includes `about:legacy-compat`. Missing and unrecognized declarations have separate findings. Tags and browser rendering behavior do not determine a version.
 
 Supported legacy public declarations:
 
-- HTML 4.01 Strict.
-- HTML 4.01 Transitional.
-- HTML 4.01 Frameset.
-- XHTML 1.0 Strict.
-- XHTML 1.0 Transitional.
-- XHTML 1.0 Frameset.
+- HTML 4.01 Strict, Transitional and Frameset.
+- XHTML 1.0 Strict, Transitional and Frameset.
 - XHTML 1.1.
 
-HTML5 includes the about:legacy-compat system identifier.
+Recognition reports the declaration; it is not DTD validation. XHTML declarations are still parsed using an HTML parser, not an XML conformance validator. Input decoding currently assumes UTF-8.
 
-The application reports the declaration. It does not infer a version
-from tags and does not validate the document against a DTD.
+### Title and headings
 
-The parser is an HTML parser, including when an XHTML declaration is
-recognized. It is not an XML conformance validator.
+The first HTML title is extracted with normalized whitespace. An absent or empty title displays **No title found**. Title text is escaped. SVG title elements are not page titles.
 
-### Page title
+All parsed H1–H6 elements count, including empty elements and elements hidden by CSS. All six levels appear, including zero counts. The application does not execute CSS or JavaScript.
 
-The first HTML title element is used. Its text has whitespace normalized.
+### Internal and external links
 
-An absent or empty title displays "No title found".
+Only HTTP(S) anchor references are included. Relative references use the final fetched URL and the first valid HTTP(S) base URL. A base applies to earlier anchors too; classification remains relative to the final fetched page's domain.
 
-Titles are rendered as escaped text.
+Internal links share a registrable domain, calculated with `publicsuffix.EffectiveTLDPlusOne`. For example, `en-gb.facebook.com`, `www.facebook.com` and `facebook.com` are internal to one another. `example.co.uk` and `other.co.uk` are external. Private suffixes are respected: `alice.github.io` and `bob.github.io` are external to one another.
 
-### Headings
+Hostname comparison ignores case and a terminal DNS dot. IP literals are compared as addresses, including mapped IPv4 representations. When registrable-domain lookup fails, only an exact normalized hostname match is internal. Scheme and port differences do not affect classification. This rule is a counting convention, not proof of ownership or trust.
 
-All parsed H1–H6 elements are counted, including empty headings and
-headings hidden through CSS.
+Counts represent occurrences. Accessibility checks use unique destinations with fragments removed and scheme/host lowercased. Paths and queries remain significant. Root-domain and subdomain URLs stay distinct destinations even when both are internal.
 
-All six levels are displayed, including zero counts.
+Empty, fragment-only, malformed and non-HTTP(S) references are excluded; anchors without `href` are ignored. A destination can be counted but later blocked by the network policy.
 
-### Link counts
+### Accessibility
 
-HTTP and HTTPS anchor links are analyzed.
-
-Relative links are resolved against the final page URL and the first
-valid HTTP(S) base URL, when present.
-
-Internal links have the same hostname as the final fetched page.
-Hostname comparison is case-insensitive. Subdomains and www-prefixed
-hosts are distinct. Scheme and port differences do not change this
-classification.
-
-Counts represent link occurrences. Accessibility checks operate on
-unique normalized destinations.
-
-Fragments are removed for destination deduplication. Paths and queries
-remain significant.
-
-Empty, fragment-only, malformed and non-HTTP(S) references are excluded.
-Anchors without href are ignored.
-
-A link can appear in the counts while its destination is blocked by the
-public-address policy.
-
-### Link accessibility
-
-Unique destinations are checked using GET requests through the same safe
-HTTP client used for page fetching.
+Checks issue GET requests through the same safe client. Any content type can be accessible; final response bodies are closed without being downloaded.
 
 - HTTP 200–399: accessible.
-- HTTP 400–599: inaccessible.
-- DNS, connection, TLS and individual request timeout failures:
-  inaccessible.
-- Forbidden destinations: blocked.
-- Destinations beyond the checking limit or overall deadline: unchecked.
+- HTTP 400–599, DNS, connection, TLS and individual check timeouts: inaccessible.
+- Forbidden or invalid destinations: blocked.
+- Destinations beyond the checking cap or overall deadline: unchecked.
 
-Link checks do not require HTML content. Final response bodies are closed
-without downloading their contents.
+The UI distinguishes unique inaccessible destinations from affected occurrences and displays destination results in document order. Partial checking retains document findings and uses HTTP 200 with an explicit incomplete-results message. Workers are joined before the handler returns.
 
-Results distinguish unique destinations from affected link occurrences.
-They are displayed in document order.
+### Login form heuristic
 
-### Login form detection
-
-A form containing a descendant password input is treated as a likely
-login form.
-
-This is a heuristic. Registration and password-reset forms can match.
-JavaScript-generated forms, passwordless login and inputs associated
-only through a form attribute can be missed.
-
-No credentials are submitted and no login is attempted.
+A descendant password input inside an HTML form indicates a likely login form. Hidden, disabled and nested inputs still count. Registration and password-reset forms can be false positives. JavaScript-generated forms, passwordless login and inputs associated only through the `form` attribute can be missed. No credentials are sent and no login is attempted.
 
 ## Network safeguards and limits
 
-Only public destinations are allowed.
+Only public HTTP(S) destinations are permitted. Literal addresses and all DNS answers are checked, including IPv4, IPv6, mapped and special-purpose addresses. Mixed public/disallowed DNS answers are rejected.
 
-The policy validates literal IP addresses and all DNS answers, including
-IPv4, IPv6 and mapped addresses. Mixed public and disallowed DNS answers
-are rejected.
-
-Connections dial validated addresses directly while preserving the
-original hostname for HTTP and TLS.
-
-Environment-configured proxies are disabled. TLS certificate verification
-remains enabled. Every redirect is validated.
+Connections dial approved addresses directly while preserving the original hostname for HTTP and TLS. Environment proxies are disabled, certificate verification remains enabled and every redirect is validated. Internal classification never bypasses this policy.
 
 | Limit | Value |
 |---|---:|
 | Submitted URLs | 1 |
 | URL length | 2048 bytes |
-| Form request body | 8 KiB |
-| Main page request timeout | 15 seconds |
-| Overall analysis deadline | 45 seconds |
-| Main page body after decompression | 2 MiB |
+| Submitted form | 8 KiB |
+| Main page request | 30s default, configurable |
+| Overall analysis | 60s default, configurable |
+| Decompressed main page body | 2 MiB |
 | Redirects | At most 5 |
-| Concurrent analyses | 4 |
+| Active analyses | 4 |
 | Link workers per analysis | At most 8 |
-| Unique destinations checked | First 200 |
-| Individual link request timeout | 5 seconds |
+| Checked unique destinations | First 200 |
+| Individual link check | 5 seconds |
 
-Browser-request cancellation cancels associated work.
-
-Link-check workers finish before the handler returns. Work stopped by the
-overall deadline is represented as unchecked where appropriate.
-
-The application stores no analysis history.
+Browser cancellation propagates to work. Busy submissions receive 503 with `Retry-After: 5`. Limits bound each request; the service does not provide per-user quotas or distributed rate limiting.
 
 ## Errors and logging
 
-Validation errors preserve the submitted input.
+Error pages display **Analyzer response** separately from **Last upstream HTTP status**. When no response arrived, the page explicitly says no upstream status was received.
 
-The application distinguishes:
+| Failure | Analyzer response | Upstream status |
+|---|---|---|
+| Invalid input | 400 Bad Request | No request made |
+| Oversized form | 413 Request Entity Too Large | No request made |
+| Unsupported form encoding | 415 Unsupported Media Type | No request made |
+| Destination policy rejection | 403 Forbidden | None, or the last received redirect status |
+| DNS, connection or TLS failure | 502 Bad Gateway | None, or a previous response status |
+| Page request timeout | 504 Gateway Timeout | Only when a response was actually received |
+| Upstream rejection | 502 Bad Gateway | Actual website status, such as 403 or 404 |
+| Unsupported/oversized page | 502 Bad Gateway | Actual received status |
+| Analysis deadline before findings are available | 504 Gateway Timeout | Actual received status, if available |
+| Analysis capacity exhausted | 503 Service Unavailable | No request made |
 
-- Invalid input.
-- Oversized form submissions.
-- Unsupported form content types.
-- Forbidden destinations.
-- Upstream HTTP errors.
-- DNS, connection and TLS failures.
-- Timeouts.
-- Excessive redirects.
-- Unsupported page content.
-- Oversized page responses.
-- Analysis capacity being exhausted.
+A timeout during link checks can instead produce partial findings with HTTP 200. A browser-disconnected request is not rendered.
 
-An upstream HTTP status is shown only when a response was received.
+Some sites, including Elakiri in an observed request, can return Cloudflare browser challenges. The client does not execute JavaScript or complete interactive challenges. Increasing the timeout cannot fix an immediate HTTP rejection, and public sites may vary by IP, geography, cookies and time.
 
-The application's response status and the upstream status are separate.
-For example, an upstream 404 may be reported within an application 502
-response.
+Structured `slog` logs record failure categories, received status codes, cause types and elapsed time. Full submitted URLs and raw outbound errors are not logged; diagnostic details are kept out of user-facing messages. Submitted/final URLs are intentionally visible in the response, so do not submit secrets you do not want displayed.
 
-Excess analysis submissions receive HTTP 503 and Retry-After.
-
-Structured logs use slog. Full submitted URLs and sensitive query values
-are not logged. Internal diagnostics are kept out of user-facing errors.
-
-The server handles termination with graceful shutdown.
-
-## Verification
+## Tests and coverage
 
 ```sh
-make fmt-check
-make vet
+make verify
+make build
+go mod verify
+```
+
+`make verify` checks formatting, runs vet and executes the race-enabled suite with the integration build tag. Individual targets are available:
+
+```sh
 make test
 make test-race
 make integration
-make verify
-make build
 make coverage
 ```
 
-make verify runs formatting checks, vet, and the race-enabled test suite
-with integration tests included.
+Unit tests use controlled fetchers/transports without real HTTP requests. Separate `integration`-tagged tests run actual HTTP/TLS fixtures on loopback, including redirects, gzip, certificate/hostname verification, cancellation, deadlines, size limits and body closure. Test-only DNS/dial mappings are confined to tests; production does not permit loopback fetching.
 
-Unit tests use controlled transports and do not make real HTTP requests.
+Regression coverage includes registrable-domain boundaries, Facebook subdomains, configurable timeout validation/enforcement, HTTP status rendering, escaping, routing, four-slot admission, cancellation and partial accessibility findings.
 
-Separate integration tests exercise actual local HTTP behavior. Their
-test-only networking arrangements are not a production policy bypass.
-
-Coverage reports:
-
-- coverage/unit.out
-- coverage/unit.html
-
-Open the visual report:
+`make coverage` writes `coverage/unit.out` and `coverage/unit.html` using Go's default package instrumentation. For a module-wide report that also counts cross-package test execution:
 
 ```sh
-xdg-open coverage/unit.html
+mkdir -p coverage
+go test -coverpkg=./... -covermode=atomic \
+  -coverprofile=coverage/module.out -count=1 ./...
+go tool cover -func=coverage/module.out
+go tool cover -html=coverage/module.out -o coverage/module.html
 ```
 
-### Coverage review
+On 2026-12-09, module-wide unit coverage measured **88.6% of statements** using Go 1.26.8. This excludes integration-tagged tests.
 
-Measured on 2026-12-03 using Go 1.26.8 and module-wide unit coverage:
+The HTML report identifies uncovered statements. Coverage percentages are aggregate statement measurements, not proof of branch completeness. Startup/shutdown wiring still benefits from automated subprocess tests. Recompute coverage after changes rather than relying on older snapshots.
 
-- Statement coverage: 87.8%.
-- Reported named functions with covered statements: 36 of 39, or 92.3%.
+## Manual acceptance and submission
 
-The named-function figure is derived from go tool cover output. It is not
-a separate built-in Go metric.
+1. Check the form and results at desktop and narrow-screen widths, including long URLs/titles, labels, keyboard focus and zero heading counts.
+2. Confirm an ordinary public HTML URL returns all findings and a private destination is blocked.
+3. Confirm error pages distinguish analyzer status from upstream status.
+4. Check custom timeouts in startup logs and reject invalid configuration.
+5. Rebuild Docker, verify public HTTPS fetching, then stop it cleanly.
+6. Run the verification commands, review `git diff --check`, commit intended source/docs and confirm `git status --short` is clean.
+7. Verify a fresh clone before submission; generated binaries and coverage files are not needed.
 
-The uncovered named functions were main, run and fetch.Error.Unwrap.
-Application startup and shutdown have manual verification, but no
-automated coverage is claimed for those lifecycle functions.
+To preserve local Git history in an offline submission:
 
-Coverage is an aggregate measurement, not proof that every branch or
-function is fully tested.
+```sh
+git bundle create ../webAnalyzer.bundle --all
+git bundle verify ../webAnalyzer.bundle
+```
 
-## Manual acceptance review
+A reviewer can restore it with `git clone webAnalyzer.bundle webAnalyzer`, then follow the build/run steps above. Pushing the existing branch to GitHub also preserves reachable history; no reinitialization or squashing is needed.
 
-Verify:
+## Improvements
 
-1. The initial form is usable at desktop and narrow-screen widths.
-2. Invalid input displays an error and preserves the submitted value.
-3. A reachable public HTML page displays all document findings.
-4. Heading levels with zero matches remain visible.
-5. Link totals and accessibility categories are understandable.
-6. Private and loopback destinations are rejected.
-7. Long URLs and titles wrap without breaking the page.
-8. Labels, keyboard focus and error messages remain usable.
-9. Docker can fetch a public HTTPS page successfully.
-10. Ctrl+C and Docker stop shut down the application cleanly.
+- Add subprocess tests for server startup and graceful shutdown.
+- Expand remaining error and cancellation branches based on coverage review.
+- Support character encodings beyond the current UTF-8 assumption.
+- Improve login classification while retaining documented false positives/negatives.
+- Maintain the special-purpose IP policy and Public Suffix List dependency as registries evolve.
+- Add per-host request pacing and per-user quotas if deployed as a shared service.
+- Add metrics/profiling when operational needs justify them.
+- Consider optional JavaScript rendering as a separately scoped feature with equivalent network safeguards.
+- Pin reviewed container image digests for stronger reproducibility.
 
-Public websites can change or restrict automated requests. Controlled
-tests provide repeatable acceptance evidence.
-
-## Implementation considerations
-
-The main implementation considerations were:
-
-- Validating URL syntax independently from browser validation.
-- Keeping HTTP method handling distinct from unknown-route handling.
-- Reusing one parsed document for all document findings.
-- Sharing the same destination policy between page and link requests.
-- Bounding concurrency and joining workers during cancellation.
-- Separating link occurrence counts from unique accessibility checks.
-- Reporting upstream statuses without inventing statuses for failures.
-
-## Limitations and possible improvements
-
-- Add automated subprocess tests for startup and graceful shutdown.
-- Expand tests for remaining error and cancellation branches.
-- Add charset decoding beyond the current UTF-8 assumption.
-- Improve login-form classification while documenting false positives
-  and false negatives.
-- Maintain the special-purpose address policy as address registries evolve.
-- Add per-host request pacing for large pages.
-- Add metrics and profiling when operational needs justify them.
-- Consider optional JavaScript rendering as a separately scoped feature.
-- Pin container image digests for stronger build reproducibility.
-
-JavaScript execution, recursive crawling, authentication and persistent
-history are outside the current scope.
+Recursive crawling, authentication, JavaScript execution and persistent history remain outside the current scope.
 
 ## Development disclosure
 
-AI assistance was used during development. The submitted implementation
-and its documented limitations remain the author's responsibility.
+AI assistance was used during development. The author remains responsible for reviewing the implementation, running verification and understanding the documented limitations.

@@ -37,10 +37,6 @@ func (f DoctypeFinding) Display() string {
 	}
 }
 
-//type Result struct {
-//	HTMLVersion DoctypeFinding
-//}
-
 type Result struct {
 	HTMLVersion  DoctypeFinding
 	Title        string
