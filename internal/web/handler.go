@@ -5,6 +5,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"mime"
@@ -19,7 +20,7 @@ var assets embed.FS
 
 const (
 	maxFormBytes      int64 = 8 * 1024
-	analysisTimeout         = 45 * time.Second
+	analysisTimeout         = 60 * time.Second
 	maxActiveAnalyses       = 4
 )
 
@@ -47,7 +48,21 @@ func NewHandler(
 	logger *slog.Logger,
 	fetcher PageFetcher,
 ) (http.Handler, error) {
-	return newHandler(logger, fetcher, analysisTimeout)
+	return NewHandlerWithTimeout(logger, fetcher, analysisTimeout)
+}
+
+// NewHandlerWithTimeout applies one deadline to fetching, parsing,
+// and checking the discovered links.
+func NewHandlerWithTimeout(
+	logger *slog.Logger,
+	fetcher PageFetcher,
+	timeout time.Duration,
+) (http.Handler, error) {
+	if timeout <= 0 {
+		return nil, fmt.Errorf("analysis timeout must be greater than zero")
+	}
+
+	return newHandler(logger, fetcher, timeout)
 }
 
 func newHandler(

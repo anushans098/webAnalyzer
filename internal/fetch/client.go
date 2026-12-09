@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	PageTimeout        = 15 * time.Second
+	PageTimeout        = 30 * time.Second
 	MaxBodyBytes int64 = 2 * 1024 * 1024
 	MaxRedirects       = 5
 )
@@ -33,6 +33,19 @@ type Client struct {
 }
 
 func New() *Client {
+	return newClient(PageTimeout)
+}
+
+// NewWithTimeout constructs a client with an explicit page-request timeout.
+func NewWithTimeout(timeout time.Duration) (*Client, error) {
+	if timeout <= 0 {
+		return nil, fmt.Errorf("page timeout must be greater than zero")
+	}
+
+	return newClient(timeout), nil
+}
+
+func newClient(timeout time.Duration) *Client {
 	dialer := &net.Dialer{
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
@@ -43,7 +56,7 @@ func New() *Client {
 		DialContext:            dialApproved(dialer.DialContext),
 		ForceAttemptHTTP2:      true,
 		TLSHandshakeTimeout:    5 * time.Second,
-		ResponseHeaderTimeout:  10 * time.Second,
+		ResponseHeaderTimeout:  timeout,
 		IdleConnTimeout:        60 * time.Second,
 		MaxIdleConns:           64,
 		MaxIdleConnsPerHost:    8,
@@ -56,7 +69,7 @@ func New() *Client {
 
 	return &Client{
 		http: &http.Client{
-			Timeout: PageTimeout,
+			Timeout: timeout,
 			Transport: &policyTransport{
 				base:   transport,
 				lookup: net.DefaultResolver.LookupNetIP,

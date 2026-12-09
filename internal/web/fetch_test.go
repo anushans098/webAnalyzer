@@ -346,7 +346,6 @@ func TestFailedFetchReleasesSlot(t *testing.T) {
 		}
 	}
 }
-
 func TestProductionAnalysisDeadline(t *testing.T) {
 	h, err := NewHandler(
 		quietLogger(),
@@ -355,17 +354,23 @@ func TestProductionAnalysisDeadline(t *testing.T) {
 			raw string,
 		) (*fetch.Page, error) {
 			deadline, ok := ctx.Deadline()
+			if !ok {
+				t.Fatal("analysis context has no deadline")
+			}
+
 			remaining := time.Until(deadline)
 
-			if !ok ||
-				remaining > 45*time.Second ||
-				remaining < 40*time.Second {
-				t.Errorf("deadline=%v", remaining)
+			if remaining > 60*time.Second ||
+				remaining < 55*time.Second {
+				t.Errorf(
+					"remaining deadline = %v, want approximately 60s",
+					remaining,
+				)
 			}
 
 			return &fetch.Page{
 				FinalURL:   raw,
-				StatusCode: 200,
+				StatusCode: http.StatusOK,
 			}, nil
 		}),
 	)

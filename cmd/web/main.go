@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
 	"webAnalyzer/internal/fetch"
 	"webAnalyzer/internal/web"
 )
@@ -46,10 +47,22 @@ func main() {
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
-	fetcher := fetch.New()
+	cfg, err := loadConfig()
+	if err != nil {
+		return fmt.Errorf("load configuration: %w", err)
+	}
+
+	fetcher, err := fetch.NewWithTimeout(cfg.PageTimeout)
+	if err != nil {
+		return fmt.Errorf("initialize fetch client: %w", err)
+	}
 	defer fetcher.CloseIdleConnections()
 
-	handler, err := web.NewHandler(logger, fetcher)
+	handler, err := web.NewHandlerWithTimeout(
+		logger,
+		fetcher,
+		cfg.AnalysisTimeout,
+	)
 	if err != nil {
 		return fmt.Errorf("initialize web handler: %w", err)
 	}
@@ -58,8 +71,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Addr:              serverAddress(),
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		ReadTimeout:       serverReadTimeout,
+		WriteTimeout:      cfg.serverWriteTimeout(),
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
@@ -71,7 +84,13 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		serverErrors <- server.ListenAndServe()
 	}()
 
-	logger.Info("starting HTTP server", "address", server.Addr)
+	logger.Info(
+		"starting HTTP server",
+		"address", server.Addr,
+		"page_timeout", cfg.PageTimeout,
+		"analysis_timeout", cfg.AnalysisTimeout,
+		"write_timeout", server.WriteTimeout,
+	)
 
 	select {
 	case err := <-serverErrors:

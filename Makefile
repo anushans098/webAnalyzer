@@ -5,6 +5,8 @@ DOCKER ?= docker
 IMAGE ?= web-analyzer:local
 CONTAINER ?= web-analyzer
 HOST_PORT ?= 8080
+PAGE_TIMEOUT ?= 30s
+ANALYSIS_TIMEOUT ?= 60s
 
 .PHONY: help fmt fmt-check vet test test-race integration verify build run coverage docker-build docker-run docker-logs docker-stop
 
@@ -65,7 +67,13 @@ docker-build:
 	$(DOCKER) build --pull -t "$(IMAGE)" .
 
 docker-run:
-	$(DOCKER) run --rm --name "$(CONTAINER)" --stop-timeout 15 -p "127.0.0.1:$(HOST_PORT):8080" "$(IMAGE)"
+	$(DOCKER) run --rm \
+	  --name "$(CONTAINER)" \
+	  --stop-timeout 15 \
+	  -e "PAGE_TIMEOUT=$(PAGE_TIMEOUT)" \
+	  -e "ANALYSIS_TIMEOUT=$(ANALYSIS_TIMEOUT)" \
+	  -p "127.0.0.1:$(HOST_PORT):8080" \
+	  "$(IMAGE)"
 
 docker-logs:
 	$(DOCKER) logs -f "$(CONTAINER)"
