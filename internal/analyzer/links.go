@@ -157,7 +157,7 @@ func (c *linkCollector) summarize(
 			continue
 		}
 
-		internal := strings.EqualFold(
+		internal := sameSiteHost(
 			destination.Hostname(),
 			c.pageURL.Hostname(),
 		)

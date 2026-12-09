@@ -33,8 +33,8 @@ func TestLinkCountsAndDeduplication(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got.Links.Internal != 4 ||
-		got.Links.External != 2 ||
+	if got.Links.Internal != 5 ||
+		got.Links.External != 1 ||
 		got.Links.Excluded != 6 {
 		t.Fatalf("unexpected counts: %+v", got.Links)
 	}
@@ -62,7 +62,7 @@ func TestLinkCountsAndDeduplication(t *testing.T) {
 		},
 		{
 			URL:         "https://www.example.com/",
-			Internal:    false,
+			Internal:    true,
 			Occurrences: 1,
 		},
 	}
